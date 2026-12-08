@@ -1,0 +1,15 @@
+El Gran Concurso Documental · Naranjas de Hiroshima
+====================================================
+
+Para publicarlo en GitHub Pages:
+1. Crea un repositorio nuevo en la cuenta naranjasdehiroshima (por ejemplo: "concurso").
+2. Sube index.html a la raíz del repositorio.
+3. Settings → Pages → Source: "Deploy from a branch" → main / (root) → Save.
+4. En un par de minutos estará en https://naranjasdehiroshima.github.io/concurso/
+
+Todo está dentro de index.html: 2.041 preguntas sacadas de 596 entradas del blog
+(texto, fotogramas, citas y fragmentos de vídeo de YouTube). Las imágenes se cargan
+desde Blogger y los vídeos desde YouTube, así que no hay que subir nada más.
+
+Los vídeos solo funcionan publicados en una web (GitHub Pages, Blogger...),
+no abriendo el archivo directamente desde el ordenador.
