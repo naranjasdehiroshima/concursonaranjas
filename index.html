@@ -238,7 +238,7 @@ const TIME={txt:15,img:20,vid:30,cit:20};
 
 /* ---------- SONIDO (sintetizado) ---------- */
 let AC=null, sound=store.get('sound',true), master=null;
-function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.55;master.connect(AC.destination)}catch(e){AC=null}}if(AC&&AC.state==='suspended')AC.resume();return AC}
+function ac(){if(!AC){try{AC=new (window.AudioContext||window.webkitAudioContext)();master=AC.createGain();master.gain.value=.55;master.connect(AC.destination)}catch(e){AC=null}}if(AC&&AC.state!=='running'){try{AC.resume()}catch(e){}}return AC}
 function tone(f,t0,d,type='triangle',v=.3,slide){const a=ac();if(!a||!sound)return;const o=a.createOscillator(),g=a.createGain();o.type=type;o.frequency.setValueAtTime(f,a.currentTime+t0);if(slide)o.frequency.exponentialRampToValueAtTime(slide,a.currentTime+t0+d);g.gain.setValueAtTime(0,a.currentTime+t0);g.gain.linearRampToValueAtTime(v,a.currentTime+t0+.012);g.gain.exponentialRampToValueAtTime(.0008,a.currentTime+t0+d);o.connect(g).connect(master);o.start(a.currentTime+t0);o.stop(a.currentTime+t0+d+.05)}
 let NB=null;function noiseBuf(){const a=ac();if(!NB){NB=a.createBuffer(1,a.sampleRate*2,a.sampleRate);const d=NB.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1}return NB}
 function noise(t0,d,f=1500,q=1,v=.3,type='bandpass'){const a=ac();if(!a||!sound)return;const s=a.createBufferSource(),fl=a.createBiquadFilter(),g=a.createGain();s.buffer=noiseBuf();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const t=a.currentTime+t0;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(v,t+.004);g.gain.exponentialRampToValueAtTime(.0008,t+d);s.connect(fl).connect(g).connect(master);s.start(t,Math.random());s.stop(t+d+.05)}
@@ -277,7 +277,21 @@ function duck(sec=1.4,lvl=.25){if(!mduck||!AC)return;const t=AC.currentTime;mduc
 function hush(on){if(!mduck||!AC)return;const t=AC.currentTime;mduck.gain.cancelScheduledValues(t);mduck.gain.setValueAtTime(mduck.gain.value,t);mduck.gain.linearRampToValueAtTime(on?0:1,t+.5)}
 function setMusic(v){musicOn=v;store.set('music',v);$('#mus').textContent=v?'Música ON':'Música OFF';if(mbus&&AC){const t=AC.currentTime;mbus.gain.cancelScheduledValues(t);mbus.gain.setValueAtTime(mbus.gain.value,t);mbus.gain.linearRampToValueAtTime(v?MVOL:0,t+.4)}}
 $('#mus').onclick=()=>{mInit();setMusic(!musicOn);if(musicOn&&!curTrack)music(wantTrack||'menu')};setMusic(musicOn);
-document.addEventListener('pointerdown',function first(){document.removeEventListener('pointerdown',first);if(!curTrack&&!$('#sHome').hidden)music('menu')},{once:false});
+/* Desbloqueo de audio en móviles (iOS/Android): debe ocurrir dentro de un toque real */
+let unlocked=false;
+function silentWav(){const n=800,b=new ArrayBuffer(44+n*2),v=new DataView(b);const w=(o,t)=>[...t].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));w(0,'RIFF');v.setUint32(4,36+n*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,8000,true);v.setUint32(28,16000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*2,true);let s='';const u=new Uint8Array(b);for(let i=0;i<u.length;i++)s+=String.fromCharCode(u[i]);return 'data:audio/wav;base64,'+btoa(s)}
+const keepAlive=new Audio();keepAlive.loop=true;keepAlive.preload='auto';keepAlive.setAttribute('playsinline','');try{keepAlive.src=silentWav()}catch(e){}
+function unlock(){
+ try{if(navigator.audioSession)navigator.audioSession.type='playback'}catch(e){}
+ const a=ac();if(!a)return;
+ try{const b=a.createBuffer(1,1,22050),s=a.createBufferSource();s.buffer=b;s.connect(a.destination);s.start(0)}catch(e){}
+ if(a.state!=='running')a.resume().catch(()=>{});
+ keepAlive.play().catch(()=>{});
+ mInit();
+ if(!unlocked){unlocked=true;if(!curTrack&&!$('#sHome').hidden)music('menu')}
+}
+['touchend','click','keydown'].forEach(ev=>document.addEventListener(ev,unlock,{passive:true}));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&AC&&AC.state!=='running')AC.resume().catch(()=>{})});
 
 /* ---------- INICIO ---------- */
 $('#fQ').textContent=Q.length.toLocaleString('es');$('#fP').textContent=Object.keys(P).length;{const nv=Q.filter(q=>q.k==='vid').length;$('#fV').textContent=nv;if(!nv)$('#fV').parentNode.hidden=true}
