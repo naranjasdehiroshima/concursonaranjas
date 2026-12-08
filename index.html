@@ -38,7 +38,8 @@ button:focus-visible,a:focus-visible{outline:3px solid var(--o);outline-offset:2
  <div class="brand bebas">El Gran Concurso <b>Documental</b></div>
  <span class="sp"></span>
  <span class="pill" id="bestPill" title="Tu mejor puntuación">Récord <b id="best">0</b></span>
- <button class="icon" id="snd" aria-label="Sonido">♪ ON</button>
+ <button class="icon" id="mus" aria-label="Música">Música ON</button>
+ <button class="icon" id="snd" aria-label="Efectos de sonido">Efectos ON</button>
 </header>
 
 <!-- ============ INICIO ============ -->
@@ -244,17 +245,39 @@ function noise(t0,d,f=1500,q=1,v=.3,type='bandpass'){const a=ac();if(!a||!sound)
 const SFX={
  click(){tone(900,0,.05,'square',.05)},
  tick(){tone(1250,0,.04,'square',.07);noise(0,.03,4000,2,.05)},
- ok(){[523,659,784,1047].forEach((f,i)=>tone(f,i*.07,.35,'triangle',.28));tone(2093,.28,.5,'sine',.08)},
+ ok(){duck(1);[523,659,784,1047].forEach((f,i)=>tone(f,i*.07,.35,'triangle',.28));tone(2093,.28,.5,'sine',.08)},
  streak(){[784,988,1175,1568].forEach((f,i)=>tone(f,i*.06,.3,'square',.08))},
- ko(){tone(140,0,.55,'sawtooth',.22,95);tone(147,0,.55,'sawtooth',.18,100)},
- timeout(){[392,370,349,262].forEach((f,i)=>tone(f,i*.28,.32,'sawtooth',.13))},
- roll(){for(let i=0;i<26;i++)noise(i*.045,.06,900+rnd(300),.8,.12+i*.006);noise(1.2,1.4,7000,.5,.22,'highpass');tone(110,1.2,.5,'sine',.25,55)},
- clap(n=60,dur=3){for(let i=0;i<n;i++){const t=Math.random()*dur*Math.pow(Math.random(),.6);noise(t,.07+Math.random()*.05,900+rnd(1600),1.2,.06+Math.random()*.12)}noise(0,dur+.6,1200,.3,.05)},
+ ko(){duck(1);tone(140,0,.55,'sawtooth',.22,95);tone(147,0,.55,'sawtooth',.18,100)},
+ timeout(){duck(1.4);[392,370,349,262].forEach((f,i)=>tone(f,i*.28,.32,'sawtooth',.13))},
+ roll(){duck(1.8,.15);for(let i=0;i<26;i++)noise(i*.045,.06,900+rnd(300),.8,.12+i*.006);noise(1.2,1.4,7000,.5,.22,'highpass');tone(110,1.2,.5,'sine',.25,55)},
+ clap(n=60,dur=3){duck(dur);for(let i=0;i<n;i++){const t=Math.random()*dur*Math.pow(Math.random(),.6);noise(t,.07+Math.random()*.05,900+rnd(1600),1.2,.06+Math.random()*.12)}noise(0,dur+.6,1200,.3,.05)},
  fanfare(){const ch=[[392,494,587],[440,554,659],[523,659,784]];ch.forEach((c,i)=>c.forEach(f=>tone(f,i*.22,i==2?1.1:.24,'sawtooth',.06)));tone(1047,.44,1,'triangle',.12)},
  whoosh(){noise(0,.35,800,.6,.18,'lowpass')}
 };
-function setSound(v){sound=v;store.set('sound',v);$('#snd').textContent=v?'♪ ON':'♪ OFF'}
+function setSound(v){sound=v;store.set('sound',v);$('#snd').textContent=v?'Efectos ON':'Efectos OFF'}
 $('#snd').onclick=()=>{setSound(!sound);if(sound)SFX.click()};setSound(sound);
+
+
+/* ---------- MÚSICA DE FONDO (bucles sin cortes con fundido cruzado) ---------- */
+const MUS={menu:'musica/menu.mp3',pregunta:'musica/pregunta.mp3',contrarreloj:'musica/contrarreloj.mp3'};
+const MVOL=.32, XF=1.6;
+let musicOn=store.get('music',true), mbus=null, mduck=null, BUF={}, curTrack=null, curNodes=[], loopT=null, wantTrack=null;
+function mInit(){const a=ac();if(!a)return null;if(!mbus){mbus=a.createGain();mduck=a.createGain();mbus.gain.value=musicOn?MVOL:0;mbus.connect(mduck).connect(a.destination)}return a}
+async function mLoad(n){if(BUF[n]!==undefined)return BUF[n];BUF[n]=null;try{const r=await fetch(MUS[n]);if(!r.ok)throw 0;const ab=await r.arrayBuffer();BUF[n]=await ac().decodeAudioData(ab)}catch(e){BUF[n]=false}return BUF[n]}
+function mStopNodes(fade=.8){const a=AC;if(!a)return;clearTimeout(loopT);const t=a.currentTime;curNodes.forEach(({s,g})=>{try{g.gain.cancelScheduledValues(t);g.gain.setValueAtTime(g.gain.value,t);g.gain.linearRampToValueAtTime(0,t+fade);s.stop(t+fade+.05)}catch(e){}});curNodes=[]}
+function mSchedule(buf,when,first){const a=AC,s=a.createBufferSource(),g=a.createGain();s.buffer=buf;s.connect(g).connect(mbus);
+ g.gain.setValueAtTime(0,when);g.gain.linearRampToValueAtTime(1,when+(first?.9:XF));
+ const end=when+buf.duration-XF;g.gain.setValueAtTime(1,end);g.gain.linearRampToValueAtTime(0,when+buf.duration);
+ s.start(when);s.stop(when+buf.duration+.05);curNodes.push({s,g});if(curNodes.length>3)curNodes.shift();
+ loopT=setTimeout(()=>{if(curTrack&&BUF[curTrack]===buf)mSchedule(buf,end,false)},Math.max(0,(end-a.currentTime-2)*1000))}
+async function music(n){wantTrack=n;if(!mInit())return;if(n===curTrack)return;
+ mStopNodes(n?.9:1.2);curTrack=n;if(!n)return;
+ const buf=await mLoad(n);if(!buf||wantTrack!==n)return;mSchedule(buf,AC.currentTime+.05,true)}
+function duck(sec=1.4,lvl=.25){if(!mduck||!AC)return;const t=AC.currentTime;mduck.gain.cancelScheduledValues(t);mduck.gain.setValueAtTime(mduck.gain.value,t);mduck.gain.linearRampToValueAtTime(lvl,t+.08);mduck.gain.setValueAtTime(lvl,t+sec);mduck.gain.linearRampToValueAtTime(1,t+sec+.6)}
+function hush(on){if(!mduck||!AC)return;const t=AC.currentTime;mduck.gain.cancelScheduledValues(t);mduck.gain.setValueAtTime(mduck.gain.value,t);mduck.gain.linearRampToValueAtTime(on?0:1,t+.5)}
+function setMusic(v){musicOn=v;store.set('music',v);$('#mus').textContent=v?'Música ON':'Música OFF';if(mbus&&AC){const t=AC.currentTime;mbus.gain.cancelScheduledValues(t);mbus.gain.setValueAtTime(mbus.gain.value,t);mbus.gain.linearRampToValueAtTime(v?MVOL:0,t+.4)}}
+$('#mus').onclick=()=>{mInit();setMusic(!musicOn);if(musicOn&&!curTrack)music(wantTrack||'menu')};setMusic(musicOn);
+document.addEventListener('pointerdown',function first(){document.removeEventListener('pointerdown',first);if(!curTrack&&!$('#sHome').hidden)music('menu')},{once:false});
 
 /* ---------- INICIO ---------- */
 $('#fQ').textContent=Q.length.toLocaleString('es');$('#fP').textContent=Object.keys(P).length;{const nv=Q.filter(q=>q.k==='vid').length;$('#fV').textContent=nv;if(!nv)$('#fV').parentNode.hidden=true}
@@ -289,7 +312,7 @@ function pickSet(mode,theme){
 function dedupe(a,n){const s=new Set(),o=[];for(const q of a){if(s.has(q.p))continue;s.add(q.p);o.push(q);if(o.length>=n)break}return o}
 function show(id){['sHome','sGame','sEnd'].forEach(s=>$('#'+s).hidden=s!==id);window.scrollTo({top:0})}
 function start(mode,theme){
- ac();SFX.roll();
+ ac();mInit();SFX.roll();music(mode==='clock'?'contrarreloj':'pregunta');hush(false);
  const set=pickSet(mode,theme);
  G={mode,theme,set,i:0,pts:0,streak:0,bestStreak:0,ok:0,log:[],life:{f:1,t:1,h:1},clock:mode==='clock'?75:0};
  $('#prog').innerHTML=mode==='clock'?'':set.map(()=>'<i></i>').join('');
@@ -297,7 +320,7 @@ function start(mode,theme){
  show('sGame');setTimeout(()=>ask(),mode==='clock'?300:500);
  if(mode==='clock')clockStart();
 }
-$('#quit').onclick=()=>{stopAll();show('sHome')};
+$('#quit').onclick=()=>{stopAll();hush(false);show('sHome');music('menu')};
 function stopAll(){clearInterval(timerId);timerId=null;clearInterval(G&&G.clockId);if(ytPlayer){try{ytPlayer.destroy()}catch(e){}ytPlayer=null}}
 function letters(i){return 'ABCD'[i]}
 function ask(){
@@ -320,6 +343,7 @@ function ask(){
  $('#fb').innerHTML='';
  $('#l50').disabled=!G.life.f;$('#lTime').disabled=!G.life.t||G.mode==='clock';$('#lHint').disabled=!G.life.h;
  $('#tbar').style.display=q.k==='txt'&&G.mode!=='clock'?'none':'flex';
+ hush(q.k==='vid');
  if(G.mode!=='clock')runTimer(); else paintClock();
 }
 function runTimer(){
@@ -400,10 +424,11 @@ function finish(){
  $('#logList').innerHTML=G.log.map(l=>{const p=P[l.q.p];return `<li><i class="${l.ok?'ok':'ko'}">${l.ok?'✓':'✗'}</i><span>${esc(l.q.k==='cit'?'Cita: «'+l.q.q.replace(/^«|»$/g,'').slice(0,80)+'…»':l.q.k==='img'?'Fotograma de «'+p.t+'»':l.q.k==='vid'?'Fragmento de «'+p.t+'»':l.q.q)}<br><a href="${esc(p.u)}" target="_blank" rel="noopener">Ver la ficha ↗</a></span></li>`}).join('');
  $('#copied').textContent='';show('sEnd');
  const el=$('#endPts');let v=0;const to=G.pts,t0=performance.now();(function up(t){const f=Math.min(1,(t-t0)/1400);v=Math.round(to*(1-Math.pow(1-f,3)));el.textContent=v.toLocaleString('es');if(f<1)requestAnimationFrame(up)})(t0);
+ music(null);setTimeout(()=>{if(!$('#sEnd').hidden){hush(false);music('menu')}},7000);
  SFX.fanfare();if(pct>=.5)setTimeout(()=>SFX.clap(pct>=.8?140:80,pct>=.8?4.5:3),500);
  if(pct>=.7)confetti();
 }
-$('#again').onclick=()=>start(G.mode,G.theme);$('#home').onclick=()=>show('sHome');
+$('#again').onclick=()=>start(G.mode,G.theme);$('#home').onclick=()=>{show('sHome');hush(false);music('menu')};
 $('#share').onclick=()=>{const t=`He hecho ${G.pts.toLocaleString('es')} puntos (${G.ok}/${G.log.length}) en El Gran Concurso Documental de Naranjas de Hiroshima: «${$('#endRank').textContent}». ¿Me superas? ${location.href.split('#')[0]}`;
  const done=()=>$('#copied').textContent='Copiado. Pégalo donde quieras.';
  try{navigator.clipboard.writeText(t).then(done,()=>{$('#copied').textContent=t})}catch(e){$('#copied').textContent=t}};
